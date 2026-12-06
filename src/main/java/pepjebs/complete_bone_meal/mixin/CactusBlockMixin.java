@@ -1,53 +1,49 @@
 package pepjebs.complete_bone_meal.mixin;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.CactusBlock;
-import net.minecraft.block.Fertilizable;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldView;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BonemealSource;
+import net.minecraft.world.level.block.BonemealableBlock;
+import net.minecraft.world.level.block.CactusBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Implements;
 import org.spongepowered.asm.mixin.Interface;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import pepjebs.complete_bone_meal.CompleteBoneMealMod;
 
 @Mixin(CactusBlock.class)
-@Implements(@Interface(iface= Fertilizable.class, prefix = "fertilizable$"))
+@Implements(@Interface(iface = BonemealableBlock.class, prefix = "bonemealable$"))
 public class CactusBlockMixin {
 
-    public boolean fertilizable$isFertilizable(WorldView world, BlockPos pos, BlockState state) {
+    public boolean bonemealable$isValidBonemealTarget(LevelReader level, BlockPos pos, BlockState state, BonemealSource source) {
         return CompleteBoneMealMod.CONFIG == null || CompleteBoneMealMod.CONFIG.enableCactusBoneMeal;
     }
 
-    public boolean fertilizable$canGrow(World world, Random random, BlockPos pos, BlockState state) {
-        BlockPos topMostCactus = getTopMostCactus(world, pos);
-        return world.getBlockState(topMostCactus.add(0,1,0)).isAir() &&
-                world.getBlockState(topMostCactus.add(0,2,0)).isAir();
+    public boolean bonemealable$isBonemealSuccess(Level level, RandomSource random, BlockPos pos, BlockState state, BonemealSource source) {
+        BlockPos top = getTopMostPlant(level, pos);
+        return level.getBlockState(top.above()).isAir() && level.getBlockState(top.above(2)).isAir();
     }
 
-    public void fertilizable$grow(ServerWorld world, Random random, BlockPos pos, BlockState state){
-        BlockPos topMostCactus = getTopMostCactus(world, pos);
+    public void bonemealable$performBonemeal(ServerLevel level, RandomSource random, BlockPos pos, BlockState state, BonemealSource source) {
+        BlockPos top = getTopMostPlant(level, pos);
         for (int i = 1; i < 3; i++) {
-            world.setBlockState(topMostCactus.add(0,i,0), Blocks.CACTUS.getDefaultState());
+            level.setBlockAndUpdate(top.above(i), Blocks.CACTUS.defaultBlockState());
         }
     }
 
-    private BlockPos getTopMostCactus(World world, BlockPos currentCactus) {
-        if (world.getBlockState(currentCactus.add(0,1,0)).isAir()) {
-            return currentCactus;
+    @Unique
+    private static BlockPos getTopMostPlant(BlockGetter level, BlockPos pos) {
+        BlockPos current = pos;
+        while (level.getBlockState(current.above()).getBlock() instanceof CactusBlock) {
+            current = current.above();
         }
-        BlockPos topMostCactus = null;
-        while (topMostCactus == null) {
-            BlockPos oneAbove = currentCactus.add(0,1,0);
-            if (world.getBlockState(oneAbove).getBlock() instanceof CactusBlock) {
-                currentCactus = oneAbove;
-            } else {
-                topMostCactus = currentCactus;
-            }
-        }
-        return topMostCactus;
+        return current;
     }
 }

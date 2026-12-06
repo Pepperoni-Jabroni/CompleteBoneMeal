@@ -1,45 +1,53 @@
 package pepjebs.complete_bone_meal.mixin;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.CoralBlockBlock;
-import net.minecraft.block.Fertilizable;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldView;
-import net.minecraft.world.gen.feature.DefaultFeatureConfig;
-import net.minecraft.world.gen.feature.Feature;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BonemealSource;
+import net.minecraft.world.level.block.BonemealableBlock;
+import net.minecraft.world.level.block.CoralBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Implements;
 import org.spongepowered.asm.mixin.Interface;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import pepjebs.complete_bone_meal.CompleteBoneMealMod;
-import pepjebs.complete_bone_meal.interfc.CoralFeatureMixinInterface;
 
-import java.util.Arrays;
-
-@Mixin(CoralBlockBlock.class)
-@Implements(@Interface(iface= Fertilizable.class, prefix = "fertilizable$"))
+@Mixin(CoralBlock.class)
+@Implements(@Interface(iface = BonemealableBlock.class, prefix = "bonemealable$"))
 public class CoralBlockBlockMixin {
 
-    @Shadow
-    protected boolean isInWater(BlockView world, BlockPos pos) { return false; }
-
-    public boolean fertilizable$isFertilizable(WorldView world, BlockPos pos, BlockState state) {
+    public boolean bonemealable$isValidBonemealTarget(LevelReader level, BlockPos pos, BlockState state, BonemealSource source) {
         return CompleteBoneMealMod.CONFIG == null || CompleteBoneMealMod.CONFIG.enableCoralBoneMeal;
     }
 
-    public boolean fertilizable$canGrow(World world, Random random, BlockPos pos, BlockState state) {
-        return isInWater(world, pos);
+    public boolean bonemealable$isBonemealSuccess(Level level, RandomSource random, BlockPos pos, BlockState state, BonemealSource source) {
+        return scanForWater(level, pos);
     }
 
-    public void fertilizable$grow(ServerWorld world, Random random, BlockPos pos, BlockState state){
-        Feature<DefaultFeatureConfig> choice =
-                Arrays.asList(Feature.CORAL_CLAW, Feature.CORAL_TREE, Feature.CORAL_MUSHROOM)
-                        .get(random.nextInt(3));
-        ((CoralFeatureMixinInterface) choice).generateForBlockState(world, random, pos, world.getBlockState(pos));
+    public void bonemealable$performBonemeal(ServerLevel level, RandomSource random, BlockPos pos, BlockState state, BonemealSource source) {
+        // e.g. minecraft:horn_coral_block -> complete_bone_meal:coral_from_bone_meal/horn
+        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        if (!path.endsWith("_coral_block")) {
+            return;
+        }
+        String color = path.substring(0, path.length() - "_coral_block".length());
+        var featureKey = ResourceKey.create(Registries.FEATURE,
+                Identifier.fromNamespaceAndPath(CompleteBoneMealMod.MOD_ID, "coral_from_bone_meal/" + color));
+        level.registryAccess().lookupOrThrow(Registries.FEATURE).get(featureKey).ifPresent(feature ->
+                feature.value().place(level, level.getChunkSource().getGenerator(), random, pos));
     }
 
+    @Shadow
+    protected boolean scanForWater(BlockGetter level, BlockPos pos) {
+        return false;
+    }
 }

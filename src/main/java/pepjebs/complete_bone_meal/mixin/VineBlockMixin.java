@@ -1,14 +1,16 @@
 package pepjebs.complete_bone_meal.mixin;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Fertilizable;
-import net.minecraft.block.VineBlock;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldView;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BonemealSource;
+import net.minecraft.world.level.block.BonemealableBlock;
+import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Implements;
 import org.spongepowered.asm.mixin.Interface;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,35 +22,35 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 @Mixin(VineBlock.class)
-@Implements(@Interface(iface= Fertilizable.class, prefix = "fertilizable$"))
+@Implements(@Interface(iface = BonemealableBlock.class, prefix = "bonemealable$"))
 public class VineBlockMixin {
 
-    private final VineBlock vineBlock = ((VineBlock) (Object) this);
-
-    public boolean fertilizable$isFertilizable(WorldView world, BlockPos pos, BlockState state) {
+    public boolean bonemealable$isValidBonemealTarget(LevelReader level, BlockPos pos, BlockState state, BonemealSource source) {
         return CompleteBoneMealMod.CONFIG == null || CompleteBoneMealMod.CONFIG.enableVineBoneMeal;
     }
 
-    public boolean fertilizable$canGrow(World world, Random random, BlockPos pos, BlockState state) {
+    public boolean bonemealable$isBonemealSuccess(Level level, RandomSource random, BlockPos pos, BlockState state, BonemealSource source) {
         return true;
     }
 
-    public void fertilizable$grow(ServerWorld world, Random random, BlockPos pos, BlockState state){
+    public void bonemealable$performBonemeal(ServerLevel level, RandomSource random, BlockPos pos, BlockState state, BonemealSource source) {
         state = state
-                .with(VineBlock.NORTH, true)
-                .with(VineBlock.EAST, true)
-                .with(VineBlock.SOUTH, true)
-                .with(VineBlock.WEST, true).with(VineBlock.UP, true);
-        Set<BlockPos> targetPositions = getGrowableLocations(world, pos, state, new HashSet<>(), 0);
+                .setValue(VineBlock.NORTH, true)
+                .setValue(VineBlock.EAST, true)
+                .setValue(VineBlock.SOUTH, true)
+                .setValue(VineBlock.WEST, true)
+                .setValue(VineBlock.UP, true);
+        Set<BlockPos> targetPositions = getGrowableLocations(level, pos, state, new HashSet<>(), 0);
         int newGrowth = random.nextInt(4) + 1;
         targetPositions = targetPositions.stream().limit(newGrowth).collect(Collectors.toSet());
         for (BlockPos target : targetPositions) {
-            world.setBlockState(target, this.getPlacementShape(state, world, target));
+            level.setBlockAndUpdate(target, this.getUpdatedState(state, level, target));
         }
     }
 
+    @org.spongepowered.asm.mixin.Unique
     private Set<BlockPos> getGrowableLocations(
-            ServerWorld world,
+            ServerLevel level,
             BlockPos currentPos,
             BlockState state,
             Set<BlockPos> visited,
@@ -57,10 +59,10 @@ public class VineBlockMixin {
         for (int i = -1; i < 2; i++) {
             for (int j = -1; j < 2; j++) {
                 for (int k = -1; k < 2; k++) {
-                    BlockPos testing = currentPos.add(i, j, k);
+                    BlockPos testing = currentPos.offset(i, j, k);
                     if (testing.equals(currentPos))
                         continue;
-                    if (world.getBlockState(testing).isAir() && vineBlock.canPlaceAt(state,world, testing)
+                    if (level.getBlockState(testing).isAir() && state.canSurvive(level, testing)
                             && !visited.contains(testing)) {
                         growableLocs.add(testing);
                     }
@@ -70,13 +72,13 @@ public class VineBlockMixin {
         for (int i = -1; i < 2; i++) {
             for (int j = -1; j < 2; j++) {
                 for (int k = -1; k < 2; k++) {
-                    BlockPos testing = currentPos.add(i, j, k);
+                    BlockPos testing = currentPos.offset(i, j, k);
                     if (testing.equals(currentPos) || visited.contains(testing))
                         continue;
-                    if (world.getBlockState(testing).getBlock() instanceof VineBlock) {
+                    if (level.getBlockState(testing).getBlock() instanceof VineBlock) {
                         visited.add(testing);
                         if (depth + 1 <= 3)
-                            growableLocs.addAll(getGrowableLocations(world, testing, state, visited, depth + 1));
+                            growableLocs.addAll(getGrowableLocations(level, testing, state, visited, depth + 1));
                     }
                 }
             }
@@ -85,8 +87,7 @@ public class VineBlockMixin {
     }
 
     @Shadow
-    private BlockState getPlacementShape(BlockState state, BlockView world, BlockPos pos) {
+    private BlockState getUpdatedState(BlockState state, BlockGetter level, BlockPos pos) {
         return null;
     }
-
 }
